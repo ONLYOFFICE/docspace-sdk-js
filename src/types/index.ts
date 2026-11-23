@@ -412,11 +412,11 @@ export type TUploaderUploadError = {
  * ```
  */
 export type TFrameEvents = {
-  /** Fired in every mode. The SDK fires it on a CSP, message parsing, connection or method timeout failure; the frame fires it with its own message when a page fails to load (e.g. the chat). Receives the error message string. A token failure fires {@link TFrameEvents.onAuthError} instead, and a portal API error does not fire it: the method's promise rejects. */
+  /** Fired in every mode. The SDK fires it on a CSP, message parsing, connection or method timeout failure; the frame fires it with its own message when a page fails to load (e.g. the chat, or {@link SDKMode.MediaViewer} in OAuth mode before its {@link TFrameEvents.onNotFound} or {@link TFrameEvents.onNoAccess}). Receives the error message string. A token failure fires {@link TFrameEvents.onAuthError} instead, and a portal API error does not fire it: the method's promise rejects. */
   onAppError?: null | ((message: string) => void);
   /** Fired in OAuth mode only, when no access token can be used. Receives a {@link TAuthError} whose `code` names the failure: the SDK could not resolve a token, the frame waited for one in vain, or the portal rejected it. The host should re-authenticate the user or destroy the frame; the frame itself shows a loader and never a sign-in page. */
   onAuthError?: null | ((error: TAuthError) => void);
-  /** Fired once, in every mode, when the ONLYOFFICE Apps frame is fully initialized and ready. {@link SDKMode.PublicRoom} without a valid {@link TFrameConfig.id} renders an "Invalid link" page and never fires it. */
+  /** Fired once, in every mode, when the ONLYOFFICE Apps frame is fully initialized and ready. {@link SDKMode.PublicRoom} without a valid {@link TFrameConfig.id} renders an "Invalid link" page and never fires it. {@link SDKMode.MediaViewer} fires it on an error page too, before {@link TFrameEvents.onNotFound} or {@link TFrameEvents.onNoAccess}. */
   onAppReady?: null | ((data: TAppReadyPayload) => void);
   /** Fired when the user completes a sign-in through a confirmation link opened inside the frame. Not fired by {@link SDKInstance.login} or the OAuth flow, where {@link TFrameEvents.onAppReady} is the sign of success. */
   onAuthSuccess?: null | ((data: object) => void);
@@ -424,13 +424,13 @@ export type TFrameEvents = {
   onCloseCallback?: null | (() => void);
   /** Fired when the iframe content is fully loaded and visible, in every mode. With {@link TFrameConfig.noLoader} `true` the SDK fires it on the iframe's `load` event, otherwise when the portal calls {@link SDKInstance.setIsLoaded}; its order relative to {@link TFrameEvents.onAppReady} is not guaranteed. */
   onContentReady?: null | (() => void);
-  /** Fired on file download when {@link TFrameConfig.downloadToEvent} is `true`, in {@link SDKMode.Manager}, {@link SDKMode.PublicRoom} and {@link SDKMode.Personal}. Receives the download URL. */
+  /** Fired on file download when {@link TFrameConfig.downloadToEvent} is `true`, in {@link SDKMode.Manager}, {@link SDKMode.PublicRoom}, {@link SDKMode.Personal} and {@link SDKMode.MediaViewer}. Receives the download URL. */
   onDownload?: null | ((url: string) => void);
   /** Fired in {@link SDKMode.Editor} and {@link SDKMode.Viewer} when the document editor is closed (via UI button, hotkey, or programmatically) while {@link TFrameConfig.editorGoBack} is `"event"`. */
   onEditorCloseCallback?: null | (() => void);
-  /** Fired in {@link SDKMode.Manager} and {@link SDKMode.PublicRoom} when navigating to an inaccessible or deleted room/folder, and in {@link SDKMode.Chat} when the frame has no signed-in, non-guest user. */
+  /** Fired in {@link SDKMode.Manager} and {@link SDKMode.PublicRoom} when navigating to an inaccessible or deleted room/folder, in {@link SDKMode.MediaViewer} when the {@link TFrameConfig.requestToken} link has expired or the folder or the portal's file settings cannot be read for another reason (no access, a server or network error), and in {@link SDKMode.Chat} when the frame has no signed-in, non-guest user. */
   onNoAccess?: null | (() => void);
-  /** Fired in {@link SDKMode.Manager} and {@link SDKMode.PublicRoom} when navigating to a non-existent room/folder (404). */
+  /** Fired in {@link SDKMode.Manager} and {@link SDKMode.PublicRoom} when navigating to a non-existent room/folder (404), and in {@link SDKMode.MediaViewer} when the folder does not exist (404), {@link TFrameConfig.id} is not set or the {@link TFrameConfig.requestToken} link is invalid. */
   onNotFound?: null | (() => void);
   /** Fired in selector modes when a room or file is selected. {@link SDKMode.RoomSelector} passes an **array** of {@link TSelectedRoom} (one element for a single choice); {@link SDKMode.FileSelector} passes a single {@link TSelectedFile} object. */
   onSelectCallback?: null | ((selection: TSelectedRoom[] | TSelectedFile) => void);
@@ -496,7 +496,7 @@ export type TFrameEvents = {
  * ```
  */
 export type TFrameConfig = {
-  /** Skip the loading spinner. `true` = iframe appears immediately. Forced per mode: {@link SDKMode.Manager} and {@link SDKMode.System} always show the spinner (`false`), {@link SDKMode.Forms} and {@link SDKMode.Personal} never do (`true`). Default: `true`. */
+  /** Skip the loading spinner. `true` = iframe appears immediately. Forced per mode: {@link SDKMode.Manager} and {@link SDKMode.System} always show the spinner (`false`), {@link SDKMode.Forms}, {@link SDKMode.Personal} and {@link SDKMode.MediaViewer} never do (`true`). Default: `true`. */
   noLoader?: boolean;
   /** Room type filter for {@link SDKMode.RoomSelector}: a {@link RoomType} API value as a string (`"5"` for custom rooms). */
   roomType?: string;
@@ -519,7 +519,7 @@ export type TFrameConfig = {
   methodTimeout?: number;
   /** Hide the "Actions" button in {@link SDKMode.Manager}. Default: `false`. */
   disableActionButton?: boolean;
-  /** Redirect download links to {@link TFrameEvents.onDownload} instead of downloading directly, in {@link SDKMode.Manager}, {@link SDKMode.PublicRoom} and {@link SDKMode.Personal}. Default: `false`. */
+  /** Redirect download links to {@link TFrameEvents.onDownload} instead of downloading directly, in {@link SDKMode.Manager}, {@link SDKMode.PublicRoom}, {@link SDKMode.Personal} and {@link SDKMode.MediaViewer}. Default: `false`. */
   downloadToEvent?: boolean;
   /** Editor UI customization. See {@link TEditorCustomization}. Default: `{}`. */
   editorCustomization?: TEditorCustomization;
@@ -539,7 +539,7 @@ export type TFrameConfig = {
   frameId: string;
   /** Iframe height. CSS value: `"100%"`, `"600px"`, etc. Default: `"100%"`. */
   height?: string;
-  /** Entity ID: the file in {@link SDKMode.Editor} and {@link SDKMode.Viewer}, the target folder in {@link SDKMode.Uploader}, the room in {@link SDKMode.PublicRoom}, the folder to open in {@link SDKMode.Personal}, the form filling room in {@link SDKMode.Forms} (optional there: the room from the portal's Forms settings is used when unset). Default: `null`. */
+  /** Entity ID: the file in {@link SDKMode.Editor} and {@link SDKMode.Viewer}, the target folder in {@link SDKMode.Uploader}, the room in {@link SDKMode.PublicRoom}, the folder to open in {@link SDKMode.Personal}, the form filling room in {@link SDKMode.Forms} (optional there: the room from the portal's Forms settings is used when unset), the folder or room whose media files are played in {@link SDKMode.MediaViewer}. Default: `null`. */
   id?: string | number | null;
   /** Show info panel toggle in {@link SDKMode.Manager}. Default: `true`. */
   infoPanelVisible?: boolean;
@@ -556,7 +556,7 @@ export type TFrameConfig = {
   mode: TFrameMode;
   /** Iframe `name` attribute prefix. Default: {@link FRAME_NAME}. */
   name?: string;
-  /** Share key of an external link: the room link in {@link SDKMode.PublicRoom} and {@link SDKMode.Manager}, the file link in {@link SDKMode.Editor} and {@link SDKMode.Viewer}. Ignored by other modes. Obtain it from {@link TRequestTokenInfo.requestToken}. Default: `null`. */
+  /** Share key of an external link: the room link in {@link SDKMode.PublicRoom}, {@link SDKMode.Manager} and {@link SDKMode.MediaViewer}, the file link in {@link SDKMode.Editor} and {@link SDKMode.Viewer}. Ignored by other modes. Obtain it from {@link TRequestTokenInfo.requestToken}. Default: `null`. */
   requestToken?: string | null;
   /**
    * OAuth access-token provider. Setting it (or {@link TFrameConfig.accessToken}) switches the frame into
@@ -681,7 +681,7 @@ export type TFrameConfig = {
    * must have access to the entity, otherwise chat requests are rejected.
    */
   entityId?: string | number;
-  /** File ID to attach to the chat composer on init. Optional in {@link SDKMode.Chat}. */
+  /** File ID. Optional in {@link SDKMode.Chat}: the file to attach to the chat composer on init. Optional in {@link SDKMode.MediaViewer}: the media file to open first, looked up among the first 1,000 files of the folder; the first media file of the folder is opened when it is unset or not found there. */
   fileId?: string | number;
   /** Thread ID to resume. Optional in {@link SDKMode.Chat}. */
   threadId?: string;
