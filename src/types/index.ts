@@ -509,7 +509,7 @@ export type TFrameConfig = {
    * @deprecated ONLYOFFICE Apps 4.0 does not read it; the selector uses the portal theme.
    */
   buttonColor?: string;
-  /** Validate the host against the portal's CSP allowlist before loading the iframe (host name and port only). `false` skips the request to {@link CSPApiUrl}; the browser still enforces the portal's `frame-ancestors` header. Default: `true`. */
+  /** Validate the host against the portal's CSP allowlist before loading the iframe (host name and port only). A host missing from the allowlist fails with {@link SDKErrorCode.CSPViolation}; an allowlist that cannot be read is requested up to three more times and then fails with {@link SDKErrorCode.CSPCheckFailed}. `false` skips the request to {@link CSPApiUrl}; the browser still enforces the portal's `frame-ancestors` header. Default: `true`. */
   checkCSP?: boolean;
   /** Custom items for the context menus and the create menu in {@link SDKMode.Manager}, {@link SDKMode.Personal} and {@link SDKMode.Forms}, applied when the frame loads. Clicks fire {@link TFrameEvents.onCustomAction}. Replace them later with {@link SDKInstance.setCustomActions}. Not available through the script-tag parameters. Unset by default. */
   customActions?: TCustomActionsConfig;

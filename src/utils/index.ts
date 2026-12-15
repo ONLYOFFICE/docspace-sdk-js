@@ -21,7 +21,7 @@
  * @mergeModuleWith <project>
  */
 
-import { cspCheckErrorText, cspErrorText, CSPApiUrl, defaultConfig } from "../constants";
+import { CSP_CHECK_RETRY_DELAYS_MS, cspCheckErrorText, cspErrorText, CSPApiUrl, defaultConfig } from "../constants";
 import { SDKError, SDKErrorCode } from "../errors";
 import type { TFrameConfig, TPersonalSection } from "../types";
 import { SDKMode } from "../enums";
@@ -87,33 +87,16 @@ export const customUrlSearchParams = (
 };
 
 /**
- * Checks whether the current host domain is in the ONLYOFFICE Apps CSP allowlist.
+ * Reads the `domains` array of the ONLYOFFICE Apps CSP allowlist once.
  *
- * Fetches `{targetSrc}{@link CSPApiUrl}` and compares `window.location.host` (host name
- * and port, lower-cased) with the host of every entry of the `domains` array in the JSON
- * response; the scheme is ignored and an entry with a path never matches. If the host is
- * not listed, throws an error with {@link cspErrorText}.
+ * @param targetSrc - The ONLYOFFICE Apps portal URL.
+ * @returns The allowlisted domains as the portal lists them.
  *
- * Skipped when `window.location.origin` equals the origin of `targetSrc`
- * (same-origin embedding).
- *
- * Called by `SDKInstance.initFrame` when {@link TFrameConfig.checkCSP} is `true`.
- *
- * @param targetSrc - The ONLYOFFICE Apps portal URL (e.g. `"https://portal.example.com"`).
- * @returns Resolves on success; rejects with an {@link SDKError} on failure.
- *
- * @throws {@link SDKError} — {@link SDKErrorCode.CSPCheckFailed} with {@link cspCheckErrorText} and the reason
- *   if the request fails, the status is not 2xx, or the answer is not JSON with a `domains` array.
- * @throws {@link SDKError} — {@link SDKErrorCode.CSPViolation} with {@link cspErrorText} if the current host
- *   is not in the allowlist.
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPCheckFailed} with {@link cspCheckErrorText} and the reason.
  *
  * @internal
  */
-export const validateCSP = async (targetSrc: string) => {
-  const { origin, host } = window.location;
-
-  if (origin === new URL(targetSrc).origin) return;
-
+const readCSPDomains = async (targetSrc: string): Promise<string[]> => {
   const checkFailed = (reason: string) =>
     new SDKError(SDKErrorCode.CSPCheckFailed, `${cspCheckErrorText} ${reason}`, true);
 
@@ -142,6 +125,67 @@ export const validateCSP = async (targetSrc: string) => {
   if (!Array.isArray(domains) || domains.some((domain) => typeof domain !== "string")) {
     throw checkFailed("The answer has no list of domains.");
   }
+
+  return domains;
+};
+
+/**
+ * Reads the CSP allowlist, repeating a failed read after each pause of {@link CSP_CHECK_RETRY_DELAYS_MS}.
+ *
+ * @param targetSrc - The ONLYOFFICE Apps portal URL.
+ * @returns The allowlisted domains.
+ *
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPCheckFailed} of the last attempt.
+ *
+ * @internal
+ */
+const readCSPDomainsWithRetries = async (targetSrc: string): Promise<string[]> => {
+  for (const delay of CSP_CHECK_RETRY_DELAYS_MS) {
+    try {
+      return await readCSPDomains(targetSrc);
+    } catch {
+      await new Promise((resolve) => {
+        setTimeout(resolve, delay);
+      });
+    }
+  }
+
+  return readCSPDomains(targetSrc);
+};
+
+/**
+ * Checks whether the current host domain is in the ONLYOFFICE Apps CSP allowlist.
+ *
+ * Fetches `{targetSrc}{@link CSPApiUrl}` and compares `window.location.host` (host name
+ * and port, lower-cased) with the host of every entry of the `domains` array in the JSON
+ * response; the scheme is ignored and an entry with a path never matches. If the host is
+ * not listed, throws an error with {@link cspErrorText}.
+ *
+ * Skipped when `window.location.origin` equals the origin of `targetSrc`
+ * (same-origin embedding).
+ *
+ * An allowlist that could not be read is requested again after each pause of
+ * {@link CSP_CHECK_RETRY_DELAYS_MS}; a host missing from the allowlist is reported at once.
+ *
+ * Called by `SDKInstance.initFrame` when {@link TFrameConfig.checkCSP} is `true`.
+ *
+ * @param targetSrc - The ONLYOFFICE Apps portal URL (e.g. `"https://portal.example.com"`).
+ * @returns Resolves on success; rejects with an {@link SDKError} on failure.
+ *
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPCheckFailed} with {@link cspCheckErrorText} and the reason
+ *   if the last attempt fails: the request fails, the status is not 2xx, or the answer is not JSON with a
+ *   `domains` array.
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPViolation} with {@link cspErrorText} if the current host
+ *   is not in the allowlist.
+ *
+ * @internal
+ */
+export const validateCSP = async (targetSrc: string) => {
+  const { origin, host } = window.location;
+
+  if (origin === new URL(targetSrc).origin) return;
+
+  const domains = await readCSPDomainsWithRetries(targetSrc);
 
   const currentSrcHost = host || new URL(origin).host;
 

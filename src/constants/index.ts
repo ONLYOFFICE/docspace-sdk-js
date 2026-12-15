@@ -158,6 +158,15 @@ export const cspCheckErrorText =
   "The Content Security Policy (CSP) settings of ONLYOFFICE Apps could not be checked." as const;
 
 /**
+ * Pauses in milliseconds before each repeat of a CSP check that could not read the allowlist
+ * ({@link SDKErrorCode.CSPCheckFailed}): one repeat per entry, so the check is made at most four times.
+ * A host missing from the allowlist is never retried.
+ *
+ * @internal
+ */
+export const CSP_CHECK_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+
+/**
  * Error message passed to {@link TFrameEvents.onAppError} when a method is called
  * before the postMessage channel is established (i.e. before the first valid message from the iframe).
  */

@@ -109,8 +109,8 @@ describe("validateCSP", () => {
       .resolves.toBeUndefined();
   });
 
-  test("throws CSPViolation when host not included", async () => {
-    vi.spyOn(global, "fetch").mockResolvedValue({
+  test("throws CSPViolation when host not included, without retrying", async () => {
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ response: { domains: ["other.com"] } }),
     } as Response);
@@ -119,6 +119,70 @@ describe("validateCSP", () => {
     expect(error.code).toBe(SDKErrorCode.CSPViolation);
     expect(error.message).toBe(cspErrorText);
     expect(error.recoverable).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("an allowlist that cannot be read", () => {
+    const htmlAnswer = {
+      ok: true,
+      json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+    } as unknown as Response;
+    const allowlist = (domains: string[]) =>
+      ({ ok: true, json: () => Promise.resolve({ response: { domains } }) }) as Response;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("is requested again after 1, 2 and 4 seconds, then fails", async () => {
+      const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(htmlAnswer);
+      const pending = validateCSP("https://remote.example").catch((e) => e);
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(fetchSpy).toHaveBeenCalledTimes(4);
+
+      const error = await pending;
+      expect(error).toBeInstanceOf(SDKError);
+      expect(error.code).toBe(SDKErrorCode.CSPCheckFailed);
+      await vi.runAllTimersAsync();
+      expect(fetchSpy).toHaveBeenCalledTimes(4);
+    });
+
+    test("passes once a repeated request gets the allowlist", async () => {
+      const fetchSpy = vi
+        .spyOn(global, "fetch")
+        .mockResolvedValueOnce(htmlAnswer)
+        .mockResolvedValueOnce(allowlist([host]));
+      const pending = validateCSP("https://remote.example");
+
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toBeUndefined();
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test("reports a missing host found on a repeated request as CSPViolation", async () => {
+      vi.spyOn(global, "fetch")
+        .mockResolvedValueOnce(htmlAnswer)
+        .mockResolvedValueOnce(allowlist(["other.com"]));
+      const pending = validateCSP("https://remote.example").catch((e) => e);
+
+      await vi.runAllTimersAsync();
+
+      expect((await pending).code).toBe(SDKErrorCode.CSPViolation);
+    });
   });
 
   test.each<[string, () => Promise<Response>, string]>([
@@ -147,8 +211,12 @@ describe("validateCSP", () => {
       "no list of domains",
     ],
   ])("throws CSPCheckFailed, not CSPViolation, on %s", async (_, answer, reason) => {
+    vi.useFakeTimers();
     vi.spyOn(global, "fetch").mockImplementation(answer);
-    const error = await validateCSP("https://remote.example").catch((e) => e);
+    const pending = validateCSP("https://remote.example").catch((e) => e);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const error = await pending;
     expect(error).toBeInstanceOf(SDKError);
     expect(error.code).toBe(SDKErrorCode.CSPCheckFailed);
     expect(error.recoverable).toBe(true);

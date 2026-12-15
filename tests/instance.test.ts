@@ -2084,24 +2084,69 @@ describe("initFrame — checkCSP", () => {
     expect(iframe.srcdoc).toBe(getCSPErrorBody(BASE_SRC));
   });
 
-  test("an unreadable CSP answer reports a failed check, not a blocked domain", async () => {
-    vi.spyOn(global, "fetch").mockResolvedValue({
+  describe("an allowlist that cannot be read", () => {
+    const htmlAnswer = {
       ok: true,
       json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
-    } as unknown as Response);
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const onAppError = vi.fn();
-    setupTarget();
-    const config = makeConfig({ checkCSP: true, events: { ...defaultConfig.events, onAppError } });
-    const inst = new SDKInstance(config);
-    const iframe = inst.initFrame(config)!;
+    } as unknown as Response;
 
-    await flushMicrotasks();
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
 
-    expect(onAppError).toHaveBeenCalledTimes(1);
-    expect(onAppError.mock.calls[0][0].startsWith(cspCheckErrorText)).toBe(true);
-    expect(consoleError.mock.calls[0][1]).toMatchObject({ code: SDKErrorCode.CSPCheckFailed, recoverable: true });
-    expect(iframe.srcdoc).toBe(getCSPErrorBody(BASE_SRC, SDKErrorCode.CSPCheckFailed));
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const start = () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const onAppError = vi.fn();
+      setupTarget();
+      const config = makeConfig({ checkCSP: true, events: { ...defaultConfig.events, onAppError } });
+      const inst = new SDKInstance(config);
+      const iframe = inst.initFrame(config)!;
+      return { consoleError, onAppError, inst, iframe };
+    };
+
+    test("reports a failed check, not a blocked domain, once the repeats are used up", async () => {
+      const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(htmlAnswer);
+      const { consoleError, onAppError, iframe } = start();
+
+      await vi.runAllTimersAsync();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(4);
+      expect(onAppError).toHaveBeenCalledTimes(1);
+      expect(onAppError.mock.calls[0][0].startsWith(cspCheckErrorText)).toBe(true);
+      expect(consoleError.mock.calls[0][1]).toMatchObject({ code: SDKErrorCode.CSPCheckFailed, recoverable: true });
+      expect(iframe.srcdoc).toBe(getCSPErrorBody(BASE_SRC, SDKErrorCode.CSPCheckFailed));
+    });
+
+    test("recovers without a reload when a repeated request gets the allowlist", async () => {
+      vi.spyOn(global, "fetch")
+        .mockResolvedValueOnce(htmlAnswer)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ response: { domains: [window.location.host] } }),
+        } as Response);
+      const { onAppError, iframe } = start();
+
+      await vi.runAllTimersAsync();
+
+      expect(onAppError).not.toHaveBeenCalled();
+      expect(iframe.srcdoc).toBe("");
+    });
+
+    test("a failure that arrives after destroyFrame is ignored", async () => {
+      vi.spyOn(global, "fetch").mockResolvedValue(htmlAnswer);
+      const { onAppError, inst, iframe } = start();
+
+      await vi.advanceTimersByTimeAsync(0);
+      inst.destroyFrame();
+      await vi.runAllTimersAsync();
+
+      expect(onAppError).not.toHaveBeenCalled();
+      expect(iframe.srcdoc).toBe("");
+    });
   });
 });
 
