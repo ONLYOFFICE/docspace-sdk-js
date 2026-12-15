@@ -27,7 +27,8 @@ import {
   getFramePath,
   getJwtExpiry,
 } from "../src/utils";
-import { cspErrorText, defaultConfig } from "../src/constants";
+import { cspCheckErrorText, cspErrorText, defaultConfig } from "../src/constants";
+import { SDKError, SDKErrorCode } from "../src/errors";
 import type { TFrameConfig } from "../src/types";
 import { SDKMode, Theme } from "../src/enums";
 
@@ -92,6 +93,7 @@ describe("validateCSP", () => {
 
   test("passes when host is in fetched domains", async () => {
     vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ response: { domains: [host, `https://${host}/path`] } }),
     } as Response);
     await expect(validateCSP("https://remote.example"))
@@ -100,26 +102,59 @@ describe("validateCSP", () => {
 
   test("passes when host is empty but origin host matches (simulated by domains including origin host)", async () => {
     vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ response: { domains: [new URL(defaultOrigin).host] } }),
     } as Response);
     await expect(validateCSP("https://remote.example"))
       .resolves.toBeUndefined();
   });
 
-  test("throws when host not included", async () => {
+  test("throws CSPViolation when host not included", async () => {
     vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ response: { domains: ["other.com"] } }),
     } as Response);
-    await expect(validateCSP("https://remote.example"))
-      .rejects.toThrow(cspErrorText);
+    const error = await validateCSP("https://remote.example").catch((e) => e);
+    expect(error).toBeInstanceOf(SDKError);
+    expect(error.code).toBe(SDKErrorCode.CSPViolation);
+    expect(error.message).toBe(cspErrorText);
+    expect(error.recoverable).toBe(false);
   });
 
-  test("throws on invalid JSON", async () => {
-    vi.spyOn(global, "fetch").mockResolvedValue({
-      json: () => Promise.reject(new Error("Invalid JSON")),
-    } as unknown as Response);
-    await expect(validateCSP("https://remote.example"))
-      .rejects.toThrow("CSP validation failed: Error: Invalid JSON");
+  test.each<[string, () => Promise<Response>, string]>([
+    [
+      "an HTML page instead of JSON",
+      () =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+        } as unknown as Response),
+      "The answer is not JSON",
+    ],
+    [
+      "an error status",
+      () => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({}) } as unknown as Response),
+      "status 502",
+    ],
+    [
+      "a failed request",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "The request failed",
+    ],
+    [
+      "JSON without a domains list",
+      () => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: {} }) } as Response),
+      "no list of domains",
+    ],
+  ])("throws CSPCheckFailed, not CSPViolation, on %s", async (_, answer, reason) => {
+    vi.spyOn(global, "fetch").mockImplementation(answer);
+    const error = await validateCSP("https://remote.example").catch((e) => e);
+    expect(error).toBeInstanceOf(SDKError);
+    expect(error.code).toBe(SDKErrorCode.CSPCheckFailed);
+    expect(error.recoverable).toBe(true);
+    expect(error.message.startsWith(cspCheckErrorText)).toBe(true);
+    expect(error.message).toContain(reason);
+    expect(error.message).not.toContain(cspErrorText);
   });
 });
 
@@ -218,6 +253,13 @@ describe("getCSPErrorBody", () => {
     expect(result).toContain(`${src}/static/images/logo/lightsmall.svg`);
     expect(result).toContain(cspErrorText);
     expect(result).toContain(`${src}/developer-tools/javascript-sdk`);
+  });
+
+  test("a failed check shows its own message without the advice to add the domain", () => {
+    const result = getCSPErrorBody("https://example.com", SDKErrorCode.CSPCheckFailed);
+    expect(result).toContain(cspCheckErrorText);
+    expect(result).not.toContain(cspErrorText);
+    expect(result).not.toContain("/developer-tools/javascript-sdk");
   });
 });
 

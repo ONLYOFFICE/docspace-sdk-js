@@ -21,7 +21,8 @@
  * @mergeModuleWith <project>
  */
 
-import { cspErrorText, CSPApiUrl, defaultConfig } from "../constants";
+import { cspCheckErrorText, cspErrorText, CSPApiUrl, defaultConfig } from "../constants";
+import { SDKError, SDKErrorCode } from "../errors";
 import type { TFrameConfig, TPersonalSection } from "../types";
 import { SDKMode } from "../enums";
 
@@ -99,10 +100,12 @@ export const customUrlSearchParams = (
  * Called by `SDKInstance.initFrame` when {@link TFrameConfig.checkCSP} is `true`.
  *
  * @param targetSrc - The ONLYOFFICE Apps portal URL (e.g. `"https://portal.example.com"`).
- * @returns Resolves on success; rejects with an `Error` on failure.
+ * @returns Resolves on success; rejects with an {@link SDKError} on failure.
  *
- * @throws `Error` — if the CSP response cannot be parsed as JSON.
- * @throws `Error` — with {@link cspErrorText} if the current host is not in the allowlist.
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPCheckFailed} with {@link cspCheckErrorText} and the reason
+ *   if the request fails, the status is not 2xx, or the answer is not JSON with a `domains` array.
+ * @throws {@link SDKError} — {@link SDKErrorCode.CSPViolation} with {@link cspErrorText} if the current host
+ *   is not in the allowlist.
  *
  * @internal
  */
@@ -111,19 +114,34 @@ export const validateCSP = async (targetSrc: string) => {
 
   if (origin === new URL(targetSrc).origin) return;
 
-  const response = await fetch(`${targetSrc}${CSPApiUrl}`);
+  const checkFailed = (reason: string) =>
+    new SDKError(SDKErrorCode.CSPCheckFailed, `${cspCheckErrorText} ${reason}`, true);
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${targetSrc}${CSPApiUrl}`);
+  } catch (error) {
+    throw checkFailed(`The request failed: ${error}`);
+  }
+
+  if (!response.ok) {
+    throw checkFailed(`The portal answered with status ${response.status}.`);
+  }
 
   let json;
 
   try {
     json = await response.json();
   } catch (error) {
-    throw new Error(`CSP validation failed: ${error}`, { cause: error });
+    throw checkFailed(`The answer is not JSON: ${error}`);
   }
 
-  const {
-    response: { domains },
-  } = json;
+  const domains: unknown = json?.response?.domains;
+
+  if (!Array.isArray(domains) || domains.some((domain) => typeof domain !== "string")) {
+    throw checkFailed("The answer has no list of domains.");
+  }
 
   const currentSrcHost = host || new URL(origin).host;
 
@@ -137,7 +155,7 @@ export const validateCSP = async (targetSrc: string) => {
   });
 
   if (!normalizedDomains.includes(currentSrcHost.toLowerCase())) {
-    throw new Error(cspErrorText);
+    throw new SDKError(SDKErrorCode.CSPViolation, cspErrorText);
   }
 };
 
@@ -145,20 +163,35 @@ export const validateCSP = async (targetSrc: string) => {
  * Returns an HTML string for the CSP error page displayed inside the iframe
  * via `srcdoc` when {@link validateCSP} fails.
  *
- * The page shows the ONLYOFFICE Apps logo, an error illustration, {@link cspErrorText},
- * and a link to the Developer Tools section where the domain can be added.
+ * The page shows the ONLYOFFICE Apps logo, an error illustration and a message:
+ * for {@link SDKErrorCode.CSPViolation}, {@link cspErrorText} with a link to the Developer Tools
+ * section where the domain can be added; for {@link SDKErrorCode.CSPCheckFailed},
+ * {@link cspCheckErrorText} with a suggestion to try again later.
  *
  * @param src - The ONLYOFFICE Apps portal URL used to resolve static image assets and the Developer Tools link.
+ * @param code - Why the validation failed. Default: {@link SDKErrorCode.CSPViolation}.
  * @returns A complete `<body>` HTML string ready for iframe `srcdoc`.
  *
  * @internal
  */
-export const getCSPErrorBody = (src: string) => {
+export const getCSPErrorBody = (src: string, code: SDKErrorCode = SDKErrorCode.CSPViolation) => {
   const safeSrc = src
     .replace(/&/g, "&amp;")
     .replace(/"/g, "&quot;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+
+  const message =
+    code === SDKErrorCode.CSPCheckFailed
+      ? `${cspCheckErrorText} Reload the page or try again later.`
+      : [
+          `${cspErrorText} Please add it via `,
+          `<a href="${safeSrc}/developer-tools/javascript-sdk" `,
+          `style="color:#4781d1;text-align:center;font-family:Open Sans;`,
+          `font-size:14px;font-style:normal;font-weight:700;line-height:16px;`,
+          `text-decoration-line:underline" target="_blank">`,
+          `the Developer Tools section</a>.`,
+        ].join("");
 
   return [
     `<body style="background:#f3f4f4">`,
@@ -175,12 +208,7 @@ export const getCSPErrorBody = (src: string) => {
     `</div>`,
     `<span style="color:#a3a9ae;text-align:center;font-family:Open Sans;`,
     `font-size:14px;font-style:normal;font-weight:700;line-height:16px">`,
-    `${cspErrorText} Please add it via `,
-    `<a href="${safeSrc}/developer-tools/javascript-sdk" `,
-    `style="color:#4781d1;text-align:center;font-family:Open Sans;`,
-    `font-size:14px;font-style:normal;font-weight:700;line-height:16px;`,
-    `text-decoration-line:underline" target="_blank">`,
-    `the Developer Tools section</a>.`,
+    message,
     `</span>`,
     `</div></div></body>`,
   ].join("");

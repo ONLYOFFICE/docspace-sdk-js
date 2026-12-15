@@ -19,7 +19,14 @@
 import { vi } from "vitest";
 import { SDKInstance } from "../src/instance";
 import type { SDK } from "../src/sdk";
-import { cspErrorText, defaultConfig, FRAME_NAME, MAX_TIMER_DELAY_MS, TOKEN_REFRESH_LEAD_MS } from "../src/constants";
+import {
+  cspCheckErrorText,
+  cspErrorText,
+  defaultConfig,
+  FRAME_NAME,
+  MAX_TIMER_DELAY_MS,
+  TOKEN_REFRESH_LEAD_MS,
+} from "../src/constants";
 import { getCSPErrorBody } from "../src/utils";
 import { SDKError, SDKErrorCode } from "../src/errors";
 import { RoomType } from "../src/enums";
@@ -2060,6 +2067,7 @@ describe("initFrame — src normalisation", () => {
 describe("initFrame — checkCSP", () => {
   test("a failed validation fires onAppError and shows the CSP error page in the iframe", async () => {
     const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ response: { domains: ["https://other.example"] } }),
     } as unknown as Response);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -2074,6 +2082,26 @@ describe("initFrame — checkCSP", () => {
 
     expect(onAppError).toHaveBeenCalledWith(cspErrorText);
     expect(iframe.srcdoc).toBe(getCSPErrorBody(BASE_SRC));
+  });
+
+  test("an unreadable CSP answer reports a failed check, not a blocked domain", async () => {
+    vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+    } as unknown as Response);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onAppError = vi.fn();
+    setupTarget();
+    const config = makeConfig({ checkCSP: true, events: { ...defaultConfig.events, onAppError } });
+    const inst = new SDKInstance(config);
+    const iframe = inst.initFrame(config)!;
+
+    await flushMicrotasks();
+
+    expect(onAppError).toHaveBeenCalledTimes(1);
+    expect(onAppError.mock.calls[0][0].startsWith(cspCheckErrorText)).toBe(true);
+    expect(consoleError.mock.calls[0][1]).toMatchObject({ code: SDKErrorCode.CSPCheckFailed, recoverable: true });
+    expect(iframe.srcdoc).toBe(getCSPErrorBody(BASE_SRC, SDKErrorCode.CSPCheckFailed));
   });
 });
 

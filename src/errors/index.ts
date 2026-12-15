@@ -45,6 +45,8 @@ export enum SDKErrorCode {
   Disconnected = "DISCONNECTED",
   /** The host domain is blocked by the ONLYOFFICE Apps Content Security Policy. */
   CSPViolation = "CSP_VIOLATION",
+  /** The CSP allowlist could not be read: the request to {@link CSPApiUrl} failed, the portal answered with an error status, or the answer was not the expected JSON (e.g. an HTML page from a proxy or firewall). Says nothing about whether the host domain is allowed. Recoverable. */
+  CSPCheckFailed = "CSP_CHECK_FAILED",
   /** A method was called in an incompatible {@link SDKMode} (e.g. {@link SDKInstance.getRooms} outside {@link SDKMode.Manager}), the portal answered that the current mode has no such method, or a session method ({@link SDKInstance.login}, {@link SDKInstance.logout}) was called in OAuth mode, where the host owns the session. The promise rejects; nothing is thrown synchronously. */
   ModeMismatch = "MODE_MISMATCH",
   /** The provided {@link TFrameConfig} is missing required fields or has invalid values. */

@@ -275,8 +275,9 @@ export class SDKInstance {
   ): void {
     requestAnimationFrame(() => {
       validateCSP(src).catch((e: Error) => {
-        this.#handleError(e, SDKErrorCode.CSPViolation);
-        iframe.srcdoc = getCSPErrorBody(src);
+        const code = e instanceof SDKError ? e.code : SDKErrorCode.CSPCheckFailed;
+        this.#handleError(e, code);
+        iframe.srcdoc = getCSPErrorBody(src, code);
         this.setIsLoaded();
       });
     });

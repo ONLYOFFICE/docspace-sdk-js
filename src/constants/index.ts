@@ -151,6 +151,13 @@ export const cspErrorText =
   "The current domain is not set in the Content Security Policy (CSP) settings." as const;
 
 /**
+ * Error message shown when the ONLYOFFICE Apps CSP allowlist could not be read ({@link SDKErrorCode.CSPCheckFailed}).
+ * Displayed inside the iframe via `srcdoc` and passed to {@link TFrameEvents.onAppError} followed by the reason.
+ */
+export const cspCheckErrorText =
+  "The Content Security Policy (CSP) settings of ONLYOFFICE Apps could not be checked." as const;
+
+/**
  * Error message passed to {@link TFrameEvents.onAppError} when a method is called
  * before the postMessage channel is established (i.e. before the first valid message from the iframe).
  */

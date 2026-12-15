@@ -4,6 +4,10 @@
 
 ### Added
 - `SDKMode.MediaViewer` and `SDK.initMediaViewer`: a viewer for the images, video and audio of the folder or room given in `id`, with previous / next navigation. `requestToken` gives anonymous access to a public room and `fileId` picks the file to open first. Fires `onNotFound` when the folder does not exist, `id` is not set or the `requestToken` link is invalid, and `onNoAccess` when the link has expired or the folder cannot be read for another reason; with `downloadToEvent: true` a download fires `onDownload`. A private room is not shown. The mode always runs with `noLoader: true`, and a new `id`, `fileId` or `requestToken` needs `setConfig(config, true)`. Requires ONLYOFFICE Apps 4.1
+- `SDKErrorCode.CSPCheckFailed` and `cspCheckErrorText`: the CSP allowlist could not be read (the request to `CSPApiUrl` failed, the portal answered with an error status, or the answer was not JSON with a `domains` array). The error is recoverable
+
+### Fixed
+- A CSP check that could not read the allowlist (for example, an HTML page from a proxy or firewall instead of JSON) no longer reports the domain as missing from the CSP settings: the frame shows `cspCheckErrorText` with a suggestion to try again later, and `onAppError` receives `cspCheckErrorText` followed by the reason. `SDKErrorCode.CSPViolation` and `cspErrorText` now mean only that the host is not in the allowlist
 
 ## 2.2.0
 
