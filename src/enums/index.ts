@@ -227,7 +227,7 @@ export const enum RoomType {
 export const enum InstanceMethods {
   /** Calls `SDKInstance.addTagsToRoom(roomId, tags)`. */
   AddTagsToRoom = "addTagsToRoom",
-  /** Calls `SDKInstance.createFile(folderId, title, templateId, formId)`. */
+  /** Calls `SDKInstance.createFile(folderId, title, templateId, formUrl)`. */
   CreateFile = "createFile",
   /** Calls `SDKInstance.createFolder(parentFolderId, title)`. */
   CreateFolder = "createFolder",

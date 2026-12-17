@@ -995,7 +995,7 @@ describe("createFile", () => {
     return { inst, postMessageSpy };
   };
 
-  test("posts folderId and title only when templateId and formId are omitted", () => {
+  test("posts folderId and title only when templateId and formUrl are omitted", () => {
     const { inst, postMessageSpy } = initWithPostMessage();
 
     inst.createFile("folder-1", "Report.docx");
@@ -1005,13 +1005,14 @@ describe("createFile", () => {
     expect(sent.data.data).toEqual({ folderId: "folder-1", title: "Report.docx" });
   });
 
-  test("posts templateId and formId when given", () => {
+  test("posts templateId and formUrl when given", () => {
     const { inst, postMessageSpy } = initWithPostMessage();
+    const formUrl = "https://static-oforms.onlyoffice.com/files/en/pdf/3.pdf";
 
-    inst.createFile("folder-1", "Report", "template-2", "form-3");
+    inst.createFile("folder-1", "Report.pdf", "template-2", formUrl);
 
     const sent = JSON.parse(postMessageSpy.mock.calls[0][0]);
-    expect(sent.data.data).toEqual({ folderId: "folder-1", title: "Report", templateId: "template-2", formId: "form-3" });
+    expect(sent.data.data).toEqual({ folderId: "folder-1", title: "Report.pdf", templateId: "template-2", formUrl });
   });
 });
 
