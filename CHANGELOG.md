@@ -3,7 +3,7 @@
 ## 2.3.0
 
 ### Upgrading from 2.2.0
-- `createFile` takes the address of a template gallery file as its fourth argument, `formUrl`, in place of the gallery form ID `formId`. ONLYOFFICE Apps 4.1 downloads the file from that address when it lies under the portal's trusted template address and ends with the extension of the title, rejects any other address, and ignores `formId`. Pass the `url` the template gallery reports for a picked template
+- `createFile` takes the address of a template gallery file as its fourth argument, `formUrl`, in place of the gallery form ID `formId`. ONLYOFFICE Apps 4.1 downloads the file from that address when it lies under the portal's trusted template address and ends with the extension of the title, rejects any other address, and rejects a `formId` other than 0, which SDK 2.2 sent, with an error instead of creating a blank file. Pass the `url` the template gallery reports for a picked template
 
 ### Added
 - `SDKMode.MediaViewer` and `SDK.initMediaViewer`: a viewer for the images, video and audio of the folder or room given in `id`, with previous / next navigation. `requestToken` gives anonymous access to a public room and `fileId` picks the file to open first. Fires `onNotFound` when the folder does not exist, `id` is not set or the `requestToken` link is invalid, and `onNoAccess` when the link has expired or the folder cannot be read for another reason; with `downloadToEvent: true` a download fires `onDownload`. A private room is not shown. The mode always runs with `noLoader: true`, and a new `id`, `fileId` or `requestToken` needs `setConfig(config, true)`. Requires ONLYOFFICE Apps 4.1
