@@ -1,2 +1,9 @@
 allowBuilds:
   esbuild: true
+
+# typedoc 0.28.20 (latest) needs minimatch ^10 and breaks on 11 (mini.matchOne), and 10.x has no fix.
+# Both are glob-pattern issues in dev-only docs tooling fed by our own typedoc.config.mjs. Drop once typedoc moves to minimatch 11.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-g3hv-75wg-m249
+    - GHSA-c859-jr93-m5j4
