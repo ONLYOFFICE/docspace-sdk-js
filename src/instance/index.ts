@@ -1708,7 +1708,7 @@ export class SDKInstance {
    * @param folderId - The ID of the target folder.
    * @param title - The file title. An extension is optional: `"Report.docx"` keeps it, `"Report"` gets `.docx` from the portal.
    * @param templateId - The ID of a file to copy the content from. Omit for an empty document.
-   * @param formId - The ID of a form to create the file from. Omit when the file is not based on a form.
+   * @param formUrl - The address of a template gallery file to create the file from, such as `"https://static-oforms.onlyoffice.com/files/en/pdf/83312.pdf"`. The portal downloads it only from its trusted template address, and the address must end with the extension of the title; otherwise the call rejects. Omit when the file is not based on a gallery template. Requires ONLYOFFICE Apps 4.1.
    * @returns A promise that resolves with {@link TFileInfo}.
    *   Rejects with {@link SDKError} ({@link SDKErrorCode.ApiError}) when the portal reports a failure.
    *
@@ -1729,13 +1729,13 @@ export class SDKInstance {
     folderId: string | number,
     title: string,
     templateId?: string,
-    formId?: string
+    formUrl?: string
   ): Promise<TFileInfo> {
     return this.#getMethodPromise<TFileInfo>(InstanceMethods.CreateFile, {
       folderId,
       title,
       ...(templateId !== undefined && { templateId }),
-      ...(formId !== undefined && { formId }),
+      ...(formUrl !== undefined && { formUrl }),
     });
   }
   
